@@ -15,22 +15,35 @@ jobs:
       - name: Checkout
         uses: actions/checkout@v4
 
+      - name: Find HTML
+        run: |
+          mkdir -p www
+          HTML=$(find . -type f -name "index.html" -not -path "./node_modules/*" -not -path "./android/*" | head -n 1)
+          if [ -z "$HTML" ]; then
+            echo "ERROR: index.html not found. Extract your game ZIP first."
+            exit 1
+          fi
+          cp "$HTML" www/index.html
+          cp -r assets www/ 2>/dev/null || true
+          cp -r css www/ 2>/dev/null || true
+          cp -r js www/ 2>/dev/null || true
+          cp -r images www/ 2>/dev/null || true
+
       - name: Setup Node
         uses: actions/setup-node@v4
         with:
-          node-version: 20
+          node-version: 22
 
       - name: Install Capacitor
         run: |
           npm init -y
           npm install @capacitor/core @capacitor/cli @capacitor/android
 
-      - name: Configure Capacitor
+      - name: Configure
         run: |
-          mkdir -p www
-          cp -r . www/ 2>/dev/null || true
           npx cap init Footora com.footora.game --web-dir www
           npx cap add android
+          npx cap sync android
 
       - name: Build APK
         run: |
@@ -43,4 +56,3 @@ jobs:
         with:
           name: Footora-APK
           path: android/app/build/outputs/apk/debug/app-debug.apk
-
