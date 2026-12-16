@@ -7,52 +7,88 @@ on:
     branches:
       - main
 
+permissions:
+  contents: read
+
 jobs:
   build:
     runs-on: ubuntu-latest
 
     steps:
-      - name: Checkout
+      - name: Checkout Repository
         uses: actions/checkout@v4
 
-      - name: Find HTML
+      - name: Install Requirements
         run: |
-          mkdir -p www
-          HTML=$(find . -type f -name "index.html" -not -path "./node_modules/*" -not -path "./android/*" | head -n 1)
-          if [ -z "$HTML" ]; then
-            echo "ERROR: index.html not found. Extract your game ZIP first."
+          sudo apt-get update
+          sudo apt-get install -y unzip
+
+      - name: Extract Footora Game
+        shell: bash
+        run: |
+          set -e
+
+          ZIP_FILE=$(find . -maxdepth 1 -type f -iname "*.zip" -print -quit)
+
+          if [ -z "$ZIP_FILE" ]; then
+            echo "ERROR: Game ZIP not found"
             exit 1
           fi
-          cp "$HTML" www/index.html
-          cp -r assets www/ 2>/dev/null || true
-          cp -r css www/ 2>/dev/null || true
-          cp -r js www/ 2>/dev/null || true
-          cp -r images www/ 2>/dev/null || true
 
-      - name: Setup Node
+          mkdir extracted
+          unzip -oq "$ZIP_FILE" -d extracted
+          
+          HTML=$(find extracted -type f -iname "index.html" \
+            -not -path "*/node_modules/*" \
+            -not -path "*/__MACOSX/*" | head -n 1)
+
+          if [ -z "$HTML" ]; then
+            echo "ERROR: index.html not found inside ZIP"
+            find extracted -maxdepth 4 -type f | head -100
+            exit 1
+          fi
+
+          WEB_DIR=$(dirname "$HTML")
+          mkdir www
+          cp -a "$WEB_DIR"/. www/
+
+          test -f www/index.html
+
+      - name: Setup Node.js
         uses: actions/setup-node@v4
         with:
           node-version: 22
+
+      - name: Setup Java
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 21
 
       - name: Install Capacitor
         run: |
           npm init -y
           npm install @capacitor/core @capacitor/cli @capacitor/android
 
-      - name: Configure
+      - name: Configure Capacitor
         run: |
-          npx cap init Footora com.footora.game --web-dir www
+          printf '%s\n' \
+            '{"appId":"com.footora.game","appName":"Footora","webDir":"www"}' \
+            > capacitor.config.json
+
           npx cap add android
           npx cap sync android
 
-      - name: Build APK
+      - name: Build Android APK
         run: |
           cd android
           chmod +x gradlew
           ./gradlew assembleDebug
 
-      - name: Upload APK
+      - name: Upload Footora APK
         uses: actions/upload-artifact@v4
         with:
           name: Footora-APK
           path: android/app/build/outputs/apk/debug/app-debug.apk
+          if-no-files-found: error
+          retention-days: 30
